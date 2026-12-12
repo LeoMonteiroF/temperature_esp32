@@ -386,13 +386,15 @@ def get_config():
     return CONFIG
 
 @app.post('/api/config')
-def update_config(data: ConfigData):
+def update_config(data: ConfigData, request: Request):
+    _require_wifi_admin(request)
     database.atualizar_config_db(data.configs, CONFIG)
     registrar_log("Configurações atualizadas via painel.")
     return {"status": "ok"}
 
 @app.post('/api/reload_config')
-async def reload_config():
+async def reload_config(request: Request):
+    _require_wifi_admin(request)
     database.carregar_configuracoes(CONFIG)
     registrar_log("Configurações recarregadas do banco de dados pelo Dashboard.")
     return {"status": "ok", "config": CONFIG}

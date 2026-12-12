@@ -69,7 +69,8 @@
                         </div>
                     `;
                 }
-                
+
+                document.getElementById('settingsAdminSecret').value = sessionStorage.getItem('wifiAdminSecret') || '';
                 document.getElementById('settingsModal').style.display = 'flex';
             }
             
@@ -78,6 +79,12 @@
             }
             
             async function saveSettings() {
+                const secret = document.getElementById('settingsAdminSecret').value.trim();
+                if (!secret) {
+                    alert('Informe a chave secreta.');
+                    return;
+                }
+
                 const inputs = document.querySelectorAll('input[id^="cfg_"]');
                 const newConfig = {};
                 inputs.forEach(input => {
@@ -87,15 +94,20 @@
                 
                 const resp = await fetch('/api/config', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-Admin-Secret': secret
+                    },
                     body: JSON.stringify({ configs: newConfig })
                 });
                 
                 if (resp.ok) {
+                    sessionStorage.setItem('wifiAdminSecret', secret);
                     alert('Configurações salvas com sucesso!');
                     closeSettings();
                 } else {
-                    alert('Erro ao salvar configurações.');
+                    const err = await resp.json().catch(() => ({}));
+                    alert(err.detail || 'Erro ao salvar configurações.');
                 }
             }
 
@@ -182,12 +194,23 @@
                 <button onclick="openWifiModal()" style="width: 100%; background: #3700b3; color: #fff; padding: 10px;">Gerenciar Wi-Fi (ESP32)</button>
                 <script>
                     async function reloadConfig() {
+                        let secret = sessionStorage.getItem('wifiAdminSecret') || '';
+                        if (!secret) {
+                            secret = (prompt('Informe a chave secreta (WIFI_SYNC_SECRET):') || '').trim();
+                        }
+                        if (!secret) return;
                         try {
-                            const resp = await fetch('/api/reload_config', { method: 'POST' });
+                            const resp = await fetch('/api/reload_config', {
+                                method: 'POST',
+                                headers: { 'X-Admin-Secret': secret }
+                            });
                             if(resp.ok) {
+                                sessionStorage.setItem('wifiAdminSecret', secret);
                                 alert('Configurações recarregadas com sucesso!');
                             } else {
-                                alert('Erro ao recarregar configurações.');
+                                const err = await resp.json().catch(() => ({}));
+                                if (resp.status === 401) sessionStorage.removeItem('wifiAdminSecret');
+                                alert(err.detail || 'Erro ao recarregar configurações.');
                             }
                         } catch (e) {
                             alert('Erro de conexão ao recarregar.');
@@ -243,6 +266,10 @@
             <div class="modal">
                 <h2>Configurações do Sistema</h2>
                 <div id="configFields"></div>
+                <div class="modal-form-group" style="margin-top: 15px; padding-top: 12px; border-top: 1px solid #333;">
+                    <label>Chave Secreta (WIFI_SYNC_SECRET)</label>
+                    <input type="password" id="settingsAdminSecret" placeholder="Digite a chave para salvar">
+                </div>
                 <div class="modal-buttons">
                     <button class="btn-cancel" onclick="closeSettings()">Cancelar</button>
                     <button onclick="saveSettings()">Salvar</button>
