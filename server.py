@@ -465,9 +465,13 @@ def list_wifi_networks(request: Request):
     for rede_id, payload_cifrado in rows:
         try:
             item = wifi_crypto.decrypt_json_str(secret, payload_cifrado)
-            networks.append({"id": rede_id, "ssid": item.get("s", "")})
+            networks.append({
+                "id": rede_id,
+                "ssid": item.get("s", ""),
+                "password": item.get("p", "")
+            })
         except Exception:
-            networks.append({"id": rede_id, "ssid": "(ilegivel com a chave atual)"})
+            networks.append({"id": rede_id, "ssid": "(ilegivel com a chave atual)", "password": ""})
     return {"networks": networks}
 
 

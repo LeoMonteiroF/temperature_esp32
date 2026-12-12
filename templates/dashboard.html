@@ -262,14 +262,17 @@
                     </div>
                 </div>
                 <div id="wifiProtectedArea" style="display: none;">
-                    <div id="wifiList" style="margin-bottom: 15px; max-height: 150px; overflow-y: auto;"></div>
+                    <div id="wifiList" style="margin-bottom: 15px; max-height: 240px; overflow-y: auto;"></div>
                     <div class="modal-form-group">
                         <label>Novo SSID (nome do Wi-Fi)</label>
                         <input type="text" id="wifiNewSsid" maxlength="32" placeholder="Ex: WiFi_Praia">
                     </div>
                     <div class="modal-form-group">
                         <label>Senha do Wi-Fi</label>
-                        <input type="password" id="wifiNewPass" maxlength="63" placeholder="Senha da rede">
+                        <div style="display: flex; gap: 8px;">
+                            <input type="password" id="wifiNewPass" maxlength="63" placeholder="Senha da rede">
+                            <button type="button" onclick="toggleInputPass('wifiNewPass', this)" title="Mostrar/Ocultar senha" style="background:#444; color:#fff; padding:0 10px;">👁</button>
+                        </div>
                     </div>
                     <button type="button" onclick="addWifiNetwork()" style="width: 100%;">Adicionar / Atualizar Rede</button>
                 </div>
@@ -295,6 +298,14 @@
                 document.getElementById('wifiModal').style.display = 'none';
             }
 
+            function toggleInputPass(inputId, btn) {
+                const el = document.getElementById(inputId);
+                const show = (el.type === 'password');
+                el.type = show ? 'text' : 'password';
+                btn.style.background = show ? '#03dac6' : '#444';
+                btn.style.color = show ? '#000' : '#fff';
+            }
+
             async function loadWifiNetworks() {
                 const secret = document.getElementById('wifiAdminSecret').value.trim();
                 if (!secret) {
@@ -313,15 +324,59 @@
                 sessionStorage.setItem('wifiAdminSecret', secret);
                 const data = await resp.json();
                 const listEl = document.getElementById('wifiList');
+                listEl.innerHTML = '';
                 if (!data.networks.length) {
-                    listEl.innerHTML = '<div style="color: #888; font-size: 0.9rem;">Nenhuma rede extra cadastrada.</div>';
+                    const emptyDiv = document.createElement('div');
+                    emptyDiv.style.cssText = 'color: #888; font-size: 0.9rem;';
+                    emptyDiv.textContent = 'Nenhuma rede extra cadastrada.';
+                    listEl.appendChild(emptyDiv);
                 } else {
-                    listEl.innerHTML = data.networks.map(n => `
-                        <div style="display:flex; justify-content:space-between; align-items:center; padding:6px 8px; background:#2a2a2a; border-radius:4px; margin-bottom:6px;">
-                            <span>${n.ssid.replace(/</g, '&lt;')}</span>
-                            <button type="button" onclick="deleteWifiNetwork(${n.id})" style="background:#cf6679; color:#000; padding:4px 8px; font-size:0.8rem;">Remover</button>
-                        </div>
-                    `).join('');
+                    data.networks.forEach(n => {
+                        const row = document.createElement('div');
+                        row.style.cssText = 'display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px; background:#2a2a2a; border-radius:4px; margin-bottom:6px;';
+
+                        const info = document.createElement('div');
+                        info.style.cssText = 'display:flex; flex-direction:column; min-width:0; flex:1;';
+
+                        const ssidEl = document.createElement('strong');
+                        ssidEl.style.cssText = 'font-size:0.9rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
+                        ssidEl.textContent = n.ssid;
+
+                        const passEl = document.createElement('span');
+                        passEl.style.cssText = 'font-size:0.8rem; color:#aaa; font-family:monospace; word-break:break-all;';
+                        passEl.textContent = '••••••••';
+                        let visible = false;
+
+                        info.appendChild(ssidEl);
+                        info.appendChild(passEl);
+
+                        const actions = document.createElement('div');
+                        actions.style.cssText = 'display:flex; gap:6px; flex-shrink:0;';
+
+                        const eyeBtn = document.createElement('button');
+                        eyeBtn.type = 'button';
+                        eyeBtn.textContent = '👁';
+                        eyeBtn.title = 'Mostrar/Ocultar senha';
+                        eyeBtn.style.cssText = 'background:#444; color:#fff; padding:4px 8px; font-size:0.8rem;';
+                        eyeBtn.onclick = () => {
+                            visible = !visible;
+                            passEl.textContent = visible ? (n.password || '(sem senha)') : '••••••••';
+                            eyeBtn.style.background = visible ? '#03dac6' : '#444';
+                            eyeBtn.style.color = visible ? '#000' : '#fff';
+                        };
+
+                        const delBtn = document.createElement('button');
+                        delBtn.type = 'button';
+                        delBtn.textContent = 'Remover';
+                        delBtn.style.cssText = 'background:#cf6679; color:#000; padding:4px 8px; font-size:0.8rem;';
+                        delBtn.onclick = () => deleteWifiNetwork(n.id);
+
+                        actions.appendChild(eyeBtn);
+                        actions.appendChild(delBtn);
+                        row.appendChild(info);
+                        row.appendChild(actions);
+                        listEl.appendChild(row);
+                    });
                 }
                 document.getElementById('wifiProtectedArea').style.display = 'block';
             }
