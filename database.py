@@ -50,6 +50,16 @@ def init_db(default_config):
             valor REAL
         )
     ''')
+
+    # Tabela para redes Wi-Fi extras (armazenadas cifradas)
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS wifi_redes (
+            id SERIAL PRIMARY KEY,
+            ssid_hash TEXT UNIQUE NOT NULL,
+            payload_cifrado TEXT NOT NULL,
+            atualizado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    ''')
     
     # Garante que todas as chaves do default_config existam no banco
     for k, v in default_config.items():
@@ -196,3 +206,39 @@ def buscar_dados_grafico(periodo: str, resolucao: int):
         "temp_dht": temp_dht,
         "hum_dht": hum_dht
     }
+
+
+def salvar_wifi_rede(ssid_hash: str, payload_cifrado: str):
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute('''
+        INSERT INTO wifi_redes (ssid_hash, payload_cifrado, atualizado_em)
+        VALUES (%s, %s, CURRENT_TIMESTAMP)
+        ON CONFLICT (ssid_hash) DO UPDATE
+        SET payload_cifrado = EXCLUDED.payload_cifrado,
+            atualizado_em = CURRENT_TIMESTAMP
+    ''', (ssid_hash, payload_cifrado))
+    conn.commit()
+    cursor.close()
+    conn.close()
+
+
+def listar_wifi_redes():
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute('SELECT id, payload_cifrado FROM wifi_redes ORDER BY id ASC')
+    rows = cursor.fetchall()
+    cursor.close()
+    conn.close()
+    return rows
+
+
+def remover_wifi_rede(rede_id: int) -> bool:
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute('DELETE FROM wifi_redes WHERE id = %s', (rede_id,))
+    removido = cursor.rowcount > 0
+    conn.commit()
+    cursor.close()
+    conn.close()
+    return removido

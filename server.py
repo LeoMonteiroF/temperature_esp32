@@ -1,8 +1,10 @@
 import os
+import hmac
+import json
 import datetime
 import uvicorn
 import asyncio
-from fastapi import FastAPI, Request, BackgroundTasks
+from fastapi import FastAPI, Request, BackgroundTasks, HTTPException
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
@@ -10,6 +12,7 @@ from typing import List, Optional
 
 import alexa_router
 import database
+import wifi_crypto
 from database import FUSO_BR, utc_to_br
 
 app = FastAPI()
@@ -54,6 +57,7 @@ database.carregar_configuracoes(CONFIG)
 NOME_USUARIO = os.getenv("NOME_USUARIO", "Leo Monteiro")
 TITULO_PAINEL = os.getenv("TITULO_PAINEL", "Controle de Fermentacao")
 LIMITE_HISTORICO = int(os.getenv("LIMITE_HISTORICO", "100"))
+WIFI_SYNC_SECRET = os.getenv("WIFI_SYNC_SECRET", "")
 
 # Memória temporária para logs (não persiste se o servidor reiniciar)
 logs_armazenados: List[str] = []
@@ -82,6 +86,10 @@ class LogData(BaseModel):
 
 class ConfigData(BaseModel):
     configs: dict
+
+class WifiNetworkData(BaseModel):
+    ssid: str
+    password: str
 
 def registrar_log(mensagem: str):
     """Exibe no console e guarda na memória para o navegador."""
@@ -416,6 +424,76 @@ async def check_status():
         "status": tomadaStatus,
         "idade_leitura_segundos": int(idade_leitura_segundos)
     }
+
+
+def _require_wifi_secret() -> str:
+    if not WIFI_SYNC_SECRET:
+        raise HTTPException(status_code=503, detail="WIFI_SYNC_SECRET nao configurado no servidor.")
+    return WIFI_SYNC_SECRET
+
+
+def _require_wifi_admin(request: Request) -> str:
+    secret = _require_wifi_secret()
+    provided = request.headers.get("X-Admin-Secret", "")
+    if not provided or not hmac.compare_digest(provided, secret):
+        raise HTTPException(status_code=401, detail="Chave secreta invalida.")
+    return secret
+
+
+@app.get('/api/wifi-sync')
+def wifi_sync():
+    secret = _require_wifi_secret()
+    rows = database.listar_wifi_redes()
+    redes = []
+    for _, payload_cifrado in rows:
+        try:
+            redes.append(wifi_crypto.decrypt_json_str(secret, payload_cifrado))
+        except Exception:
+            continue
+
+    plaintext = json.dumps(redes, separators=(",", ":"), ensure_ascii=False)
+    envelope = wifi_crypto.encrypt_payload(secret, plaintext)
+    envelope["version"] = wifi_crypto.compute_version(secret, plaintext)
+    return envelope
+
+
+@app.get('/api/wifi-networks')
+def list_wifi_networks(request: Request):
+    secret = _require_wifi_admin(request)
+    rows = database.listar_wifi_redes()
+    networks = []
+    for rede_id, payload_cifrado in rows:
+        try:
+            item = wifi_crypto.decrypt_json_str(secret, payload_cifrado)
+            networks.append({"id": rede_id, "ssid": item.get("s", "")})
+        except Exception:
+            networks.append({"id": rede_id, "ssid": "(ilegivel com a chave atual)"})
+    return {"networks": networks}
+
+
+@app.post('/api/wifi-networks')
+def add_wifi_network(data: WifiNetworkData, request: Request):
+    secret = _require_wifi_admin(request)
+    ssid = data.ssid.strip()
+    if not ssid:
+        raise HTTPException(status_code=400, detail="SSID nao pode ser vazio.")
+    if len(ssid) > 32 or len(data.password) > 63:
+        raise HTTPException(status_code=400, detail="SSID ou senha excedem o limite Wi-Fi.")
+
+    ssid_hash = wifi_crypto.hash_ssid(secret, ssid)
+    payload_cifrado = wifi_crypto.encrypt_json_str(secret, {"s": ssid, "p": data.password})
+    database.salvar_wifi_rede(ssid_hash, payload_cifrado)
+    registrar_log(f"Rede Wi-Fi sincronizavel salva/atualizada: {ssid}")
+    return {"status": "ok"}
+
+
+@app.delete('/api/wifi-networks/{rede_id}')
+def delete_wifi_network(rede_id: int, request: Request):
+    _require_wifi_admin(request)
+    if not database.remover_wifi_rede(rede_id):
+        raise HTTPException(status_code=404, detail="Rede nao encontrada.")
+    registrar_log(f"Rede Wi-Fi sincronizavel removida (id={rede_id}).")
+    return {"status": "ok"}
 
 if __name__ == "__main__":
     # O Render define a porta automaticamente na variável PORT

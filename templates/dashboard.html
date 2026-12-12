@@ -178,7 +178,8 @@
             
             <div style="margin-top: 20px; padding-top: 20px; border-top: 1px solid #333;">
                 <button onclick="openSettings()" style="width: 100%; background: #03dac6; color: #000; padding: 10px; margin-bottom: 10px;">Editar Configurações</button>
-                <button onclick="reloadConfig()" style="width: 100%; background: #bb86fc; color: #000; padding: 10px;">Recarregar Configurações</button>
+                <button onclick="reloadConfig()" style="width: 100%; background: #bb86fc; color: #000; padding: 10px; margin-bottom: 10px;">Recarregar Configurações</button>
+                <button onclick="openWifiModal()" style="width: 100%; background: #3700b3; color: #fff; padding: 10px;">Gerenciar Wi-Fi (ESP32)</button>
                 <script>
                     async function reloadConfig() {
                         try {
@@ -248,5 +249,121 @@
                 </div>
             </div>
         </div>
+
+        <!-- Wi-Fi Sync Modal -->
+        <div id="wifiModal" class="modal-overlay">
+            <div class="modal">
+                <h2>Redes Wi-Fi (ESP32)</h2>
+                <div class="modal-form-group">
+                    <label>Chave Secreta (WIFI_SYNC_SECRET)</label>
+                    <div style="display: flex; gap: 8px;">
+                        <input type="password" id="wifiAdminSecret" placeholder="Digite a chave secreta">
+                        <button type="button" onclick="loadWifiNetworks()">Abrir</button>
+                    </div>
+                </div>
+                <div id="wifiProtectedArea" style="display: none;">
+                    <div id="wifiList" style="margin-bottom: 15px; max-height: 150px; overflow-y: auto;"></div>
+                    <div class="modal-form-group">
+                        <label>Novo SSID (nome do Wi-Fi)</label>
+                        <input type="text" id="wifiNewSsid" maxlength="32" placeholder="Ex: WiFi_Praia">
+                    </div>
+                    <div class="modal-form-group">
+                        <label>Senha do Wi-Fi</label>
+                        <input type="password" id="wifiNewPass" maxlength="63" placeholder="Senha da rede">
+                    </div>
+                    <button type="button" onclick="addWifiNetwork()" style="width: 100%;">Adicionar / Atualizar Rede</button>
+                </div>
+                <div class="modal-buttons">
+                    <button class="btn-cancel" onclick="closeWifiModal()">Fechar</button>
+                </div>
+            </div>
+        </div>
+
+        <script>
+            function openWifiModal() {
+                const savedSecret = sessionStorage.getItem('wifiAdminSecret') || '';
+                document.getElementById('wifiAdminSecret').value = savedSecret;
+                document.getElementById('wifiModal').style.display = 'flex';
+                if (savedSecret) {
+                    loadWifiNetworks();
+                } else {
+                    document.getElementById('wifiProtectedArea').style.display = 'none';
+                }
+            }
+
+            function closeWifiModal() {
+                document.getElementById('wifiModal').style.display = 'none';
+            }
+
+            async function loadWifiNetworks() {
+                const secret = document.getElementById('wifiAdminSecret').value.trim();
+                if (!secret) {
+                    alert('Informe a chave secreta.');
+                    return;
+                }
+                const resp = await fetch('/api/wifi-networks', {
+                    headers: { 'X-Admin-Secret': secret }
+                });
+                if (!resp.ok) {
+                    const err = await resp.json().catch(() => ({}));
+                    alert(err.detail || 'Chave invalida ou servidor indisponivel.');
+                    document.getElementById('wifiProtectedArea').style.display = 'none';
+                    return;
+                }
+                sessionStorage.setItem('wifiAdminSecret', secret);
+                const data = await resp.json();
+                const listEl = document.getElementById('wifiList');
+                if (!data.networks.length) {
+                    listEl.innerHTML = '<div style="color: #888; font-size: 0.9rem;">Nenhuma rede extra cadastrada.</div>';
+                } else {
+                    listEl.innerHTML = data.networks.map(n => `
+                        <div style="display:flex; justify-content:space-between; align-items:center; padding:6px 8px; background:#2a2a2a; border-radius:4px; margin-bottom:6px;">
+                            <span>${n.ssid.replace(/</g, '&lt;')}</span>
+                            <button type="button" onclick="deleteWifiNetwork(${n.id})" style="background:#cf6679; color:#000; padding:4px 8px; font-size:0.8rem;">Remover</button>
+                        </div>
+                    `).join('');
+                }
+                document.getElementById('wifiProtectedArea').style.display = 'block';
+            }
+
+            async function addWifiNetwork() {
+                const secret = document.getElementById('wifiAdminSecret').value.trim();
+                const ssid = document.getElementById('wifiNewSsid').value.trim();
+                const password = document.getElementById('wifiNewPass').value;
+                if (!ssid) {
+                    alert('Informe o SSID.');
+                    return;
+                }
+                const resp = await fetch('/api/wifi-networks', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-Admin-Secret': secret
+                    },
+                    body: JSON.stringify({ ssid, password })
+                });
+                if (resp.ok) {
+                    document.getElementById('wifiNewSsid').value = '';
+                    document.getElementById('wifiNewPass').value = '';
+                    await loadWifiNetworks();
+                } else {
+                    const err = await resp.json().catch(() => ({}));
+                    alert(err.detail || 'Erro ao salvar rede.');
+                }
+            }
+
+            async function deleteWifiNetwork(id) {
+                const secret = document.getElementById('wifiAdminSecret').value.trim();
+                const resp = await fetch(`/api/wifi-networks/${id}`, {
+                    method: 'DELETE',
+                    headers: { 'X-Admin-Secret': secret }
+                });
+                if (resp.ok) {
+                    await loadWifiNetworks();
+                } else {
+                    alert('Erro ao remover rede.');
+                }
+            }
+        </script>
     </body>
 </html>

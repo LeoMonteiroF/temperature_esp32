@@ -5,3 +5,4 @@ pytz
 psycopg2-binary
 httpx
 jinja2
+cryptography
